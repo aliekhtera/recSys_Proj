@@ -7,7 +7,8 @@ Recommendations with Implicit Feedback", WSDM 2020.
 https://arxiv.org/abs/1912.11160
 
 This version uses no weights, candidates, or predictions from V001 or R10-R21.
-It accepts the same runner flags as V001 and writes only to --output.
+It accepts the same runner flags as V001. Checkpoints may be stored in a
+separately configured --checkpoint-dir to persist across isolated runs.
 
 Example:
   python version_002.py --data /kaggle/input --output /kaggle/working/v002 \
@@ -17,6 +18,11 @@ Requires numpy, pandas, scipy and torch (preinstalled in Kaggle).
 
 import argparse
 import copy
+import hashlib
+import os
+import shutil
+import sys
+import uuid
 import csv
 import json
 import math
@@ -30,6 +36,7 @@ import scipy.sparse as sp
 import torch
 from torch import nn
 from torch.nn import functional as F
+from tqdm.auto import tqdm
 
 VERSION = "V002"
 DATA_FILES = ("data_train.csv", "data_target_users_test.csv", "alg_sample_submission.csv")
@@ -184,65 +191,379 @@ def set_trainable(module, flag):
     module.requires_grad_(flag)
 
 
-def train_cycle(model, X, args, device, rng, opt_encoder, opt_decoder, step_num, started):
+class _ProgressLogStream:
+    """Make tqdm updates visible through parent Popen(..., stdout=PIPE).
+
+    Without this adapter, carriage returns may be buffered until a newline,
+    making tqdm appear frozen in a Kaggle Notebook parent runner.
+    """
+    def write(self, text):
+        sys.stdout.write(text.replace("\r", "\n"))
+        sys.stdout.flush()
+
+    def flush(self):
+        sys.stdout.flush()
+
+
+PROGRESS_STREAM = sys.stdout if sys.stdout.isatty() else _ProgressLogStream()
+
+
+def _atomic_torch_save(obj, path):
+    """Write then atomically replace to avoid truncated latest.pt on interruption."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp-" + uuid.uuid4().hex[:8])
+    try:
+        torch.save(obj, tmp)
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+
+
+def _torch_load(path, device="cpu"):
+    # Only load checkpoints you created / trust. weights_only restricts pickle.
+    try:
+        return torch.load(path, map_location=device, weights_only=True)
+    except TypeError:  # Older PyTorch versions
+        return torch.load(path, map_location=device)
+
+
+def _rng_snapshot(rng):
+    return {
+        "numpy_generator": copy.deepcopy(rng.bit_generator.state),
+        "torch_cpu": torch.get_rng_state().clone(),
+        "torch_cuda": [x.clone() for x in torch.cuda.get_rng_state_all()]
+        if torch.cuda.is_available() else [],
+    }
+
+
+def _rng_restore(state, rng):
+    rng.bit_generator.state = state["numpy_generator"]
+    torch.set_rng_state(state["torch_cpu"].cpu())
+    if torch.cuda.is_available() and state.get("torch_cuda"):
+        saved = state["torch_cuda"]
+        if len(saved) != torch.cuda.device_count():
+            print("WARNING: GPU count changed; exact CUDA RNG replay unavailable", flush=True)
+        else:
+            torch.cuda.set_rng_state_all([x.cpu() for x in saved])
+
+
+def _fingerprint(X, args, label, data_hash):
+    cfg = {
+        "checkpoint_format": 2,
+        "architecture": "V002-RecVAE-v1",
+        "stage": label,
+        "data_train_sha256": data_hash,
+        "shape": list(X.shape),
+        "nnz": int(X.nnz),
+        "seed": args.seed,
+        "hidden": args.hidden,
+        "latent": args.latent,
+        "dropout": args.dropout,
+        "gamma": args.gamma,
+        "lr": args.lr,
+        "batch": args.batch,
+        "enc_epochs": args.enc_epochs,
+        "dec_epochs": args.dec_epochs,
+        "patience": args.patience if label == "VALIDATION" else None,
+        "min_cycles": args.min_cycles if label == "VALIDATION" else None,
+        "min_delta": args.min_delta if label == "VALIDATION" else None,
+        "split_policy": "per-user-20pct-seed" if label == "VALIDATION" else "full-data",
+    }
+    digest = hashlib.sha256(json.dumps(cfg, sort_keys=True).encode()).hexdigest()
+    return digest, cfg
+
+
+def _checkpoint_locations(args, digest, label):
+    base = Path(args.checkpoint_dir) if args.checkpoint_dir else Path(args.output) / "checkpoints"
+    root = base / ("v002_" + digest[:16]) / label.lower()
+    return root, root / "latest.pt", root / "best.pt"
+
+
+def _find_prior_checkpoint(args, digest, label):
+    """Search accessible, attached Kaggle output datasets, not old GitHub weights."""
+    if args.resume_from == "none":
+        return None
+    if args.resume_from == "auto":
+        roots = [Path("/kaggle/input")]
+    else:
+        roots = [Path(args.resume_from)]
+    candidates = []
+    correct_parent = "v002_" + digest[:16]
+    for root in roots:
+        if root.is_file() and root.name == "latest.pt":
+            paths = [root]
+        elif root.exists():
+            paths = root.rglob("latest.pt")
+        else:
+            print(f"Resume source unavailable: {root}", flush=True)
+            continue
+        for x in paths:
+            if x.parent.name == label.lower() and x.parent.parent.name == correct_parent:
+                candidates.append(x)
+    if not candidates:
+        return None
+    # Prefer the checkpoint with the greatest *training progress*, not
+    # whichever mounted folder has the newest filesystem timestamp.
+    def progress_key(path):
+        status = path.parent / "status.json"
+        if status.is_file():
+            try:
+                x = json.loads(status.read_text(encoding="utf-8"))
+                return (int(x["next_cycle"]), int(x["phase_index"]),
+                        int(x["pass_index"]), int(x["user_offset"]),
+                        path.stat().st_mtime)
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+        return (0, 0, 0, 0, path.stat().st_mtime)
+
+    candidates.sort(key=progress_key, reverse=True)
+    if len(candidates) > 1:
+        print(f"Found {len(candidates)} matching prior checkpoints; selecting {candidates[0]}", flush=True)
+    return candidates[0]
+
+
+def _init_position():
+    return {
+        "cycle": 1, "phase_idx": 0, "pass_idx": 0,
+        "next_batch": 0, "ordered": None,
+        "running_loss_sum": 0.0, "cycle_losses": [],
+    }
+
+
+def train_model(X, args, device, label, validation=None, data_hash=""):
+    """Train with batch-level resumable latest.pt + best.pt.
+
+    Latest contains model, both Adam optimizers, RNG states, precise minibatch
+    position, early-stopping state and metric history. Auto-resume checks
+    fingerprint, and never loads mismatched checkpoints.
+    """
+    model = IndependentRecVAE(X.shape[1], args.hidden, args.latent, args.dropout).to(device)
+    opt_encoder = torch.optim.Adam(model.encoder.parameters(), lr=args.lr)
+    opt_decoder = torch.optim.Adam(model.decoder.parameters(), lr=args.lr)
+    rng = np.random.default_rng(args.seed + 17)
+    pop = np.asarray(X.sum(axis=0)).ravel().astype(np.float32)
     active = np.flatnonzero(np.diff(X.indptr) > 0)
-    if len(active) == 0:
+    if not len(active):
         raise ValueError("No positive interactions to train")
-    sums = []
-    for phase, repeats in (("encoder", args.enc_epochs), ("decoder", args.dec_epochs)):
-        set_trainable(model.encoder, phase == "encoder")
-        set_trainable(model.decoder, phase == "decoder")
-        model.encoder.train(phase == "encoder")
-        model.decoder.train(phase == "decoder")
-        model.prior_encoder.eval()
-        opt = opt_encoder if phase == "encoder" else opt_decoder
-        for pass_no in range(repeats):
-            ordered = rng.permutation(active)
-            batch_loss = 0.0
-            for start in range(0, len(ordered), args.batch):
-                batch = ordered[start:start+args.batch]
-                x = rows_to_tensor(X, batch, device)
-                if phase == "encoder":
-                    mu, logvar = model.encoder(x, denoise=True)
-                    z = model.sample(mu, logvar)
-                    logits = model.decoder(z)
-                    recon = -(F.log_softmax(logits, dim=-1) * x).sum(dim=-1)
-                    beta = args.gamma * x.sum(dim=-1)
-                    kl = model.composite_kl(z, mu, logvar, x)
-                    loss = (recon + beta * kl).mean()
+
+    fingerprint, config = _fingerprint(X, args, label, data_hash)
+    save_root, latest_path, best_path = _checkpoint_locations(args, fingerprint, label)
+    save_root.mkdir(parents=True, exist_ok=True)
+    print(f"[{label}] Checkpoint directory: {save_root}", flush=True)
+
+    best_metric, best_cycle, stale, traces = -1.0, 0, 0, []
+    position = _init_position()
+    early_stopped = False
+    last_time = time.time()
+
+    def save_latest():
+        payload = {
+            "format": 2, "fingerprint": fingerprint, "config": config,
+            "model": model.state_dict(),
+            "optimizer_encoder": opt_encoder.state_dict(),
+            "optimizer_decoder": opt_decoder.state_dict(),
+            "rng": _rng_snapshot(rng),
+            "position": copy.deepcopy(position),
+            "best_metric": float(best_metric), "best_cycle": int(best_cycle),
+            "stale": int(stale), "traces": traces,
+            "early_stopped": bool(early_stopped),
+            "saved_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        }
+        _atomic_torch_save(payload, latest_path)
+        status = {
+            "version": VERSION, "stage": label,
+            "fingerprint": fingerprint,
+            "next_cycle": int(position["cycle"]),
+            "phase_index": int(position["phase_idx"]),
+            "pass_index": int(position["pass_idx"]),
+            "user_offset": int(position["next_batch"]),
+            "completed_cycles": len(traces),
+            "best_cycle": int(best_cycle),
+            "best_ndcg20": None if best_metric < 0 else float(best_metric),
+            "early_stopped": bool(early_stopped),
+            "checkpoint": str(latest_path),
+            "saved_at_utc": payload["saved_at_utc"],
+        }
+        status_path = save_root / "status.json"
+        tmp_status = status_path.with_suffix(".json.tmp")
+        tmp_status.write_text(json.dumps(status, indent=2), encoding="utf-8")
+        os.replace(tmp_status, status_path)
+
+    if not args.no_resume:
+        restore_path = latest_path if latest_path.is_file() else _find_prior_checkpoint(args, fingerprint, label)
+        if restore_path is not None:
+            previous = _torch_load(restore_path, "cpu")
+            if previous.get("fingerprint") != fingerprint:
+                raise RuntimeError(f"Checkpoint configuration mismatch: {restore_path}")
+            model.load_state_dict(previous["model"])
+            opt_encoder.load_state_dict(previous["optimizer_encoder"])
+            opt_decoder.load_state_dict(previous["optimizer_decoder"])
+            _rng_restore(previous["rng"], rng)
+            position = previous["position"]
+            best_metric = previous["best_metric"]
+            best_cycle = previous["best_cycle"]
+            stale = previous["stale"]
+            traces = previous["traces"]
+            early_stopped = previous.get("early_stopped", False)
+            if restore_path != latest_path:
+                shutil.copy2(restore_path, latest_path)
+                prior_best = restore_path.parent / "best.pt"
+                if prior_best.is_file() and not best_path.is_file():
+                    shutil.copy2(prior_best, best_path)
+            print(f"[{label}] RESUMED from {restore_path}", flush=True)
+            print(f"[{label}] Next: cycle {position['cycle']}, phase {position['phase_idx']}, "
+                  f"pass {position['pass_idx']}, user offset {position['next_batch']} | "
+                  f"best NDCG={best_metric:.6f} at cycle {best_cycle}", flush=True)
+            del previous
+        else:
+            print(f"[{label}] No compatible checkpoint found: starting fresh", flush=True)
+    else:
+        print(f"[{label}] Resume disabled (--no-resume): starting fresh", flush=True)
+
+    if validation is not None:
+        valid_rows, truth = validation
+    # Progress starts at the saved minibatch cursor. A partial minibatch not
+    # yet checkpointed is intentionally repeated, without double applying it.
+    while position["cycle"] <= args.cycles and not early_stopped:
+        cyc = position["cycle"]
+        phases = (("encoder", args.enc_epochs), ("decoder", args.dec_epochs))
+        for phase_idx in range(position["phase_idx"], 2):
+            phase, repeats = phases[phase_idx]
+            set_trainable(model.encoder, phase == "encoder")
+            set_trainable(model.decoder, phase == "decoder")
+            model.encoder.train(phase == "encoder")
+            model.decoder.train(phase == "decoder")
+            model.prior_encoder.eval()
+            opt = opt_encoder if phase == "encoder" else opt_decoder
+            first_pass = position["pass_idx"] if phase_idx == position["phase_idx"] else 0
+            for pass_idx in range(first_pass, repeats):
+                is_same_pass = (phase_idx == position["phase_idx"] and
+                                pass_idx == position["pass_idx"])
+                if is_same_pass and position["ordered"] is not None:
+                    ordered = np.asarray(position["ordered"], dtype=np.int64)
+                    next_batch = int(position["next_batch"])
+                    sum_loss = float(position["running_loss_sum"])
                 else:
-                    with torch.no_grad():
-                        mu, logvar = model.encoder(x, denoise=False)
-                        z = model.sample(mu, logvar)
-                    logits = model.decoder(z)
-                    loss = (-(F.log_softmax(logits, dim=-1) * x).sum(dim=-1)).mean()
-                if not torch.isfinite(loss):
-                    raise FloatingPointError(f"Non-finite training loss at cycle {step_num}")
-                opt.zero_grad(set_to_none=True)
-                loss.backward()
-                torch.nn.utils.clip_grad_norm_(
-                    model.encoder.parameters() if phase == "encoder" else model.decoder.parameters(),
-                    max_norm=10.0,
-                )
-                opt.step()
-                batch_loss += float(loss.detach()) * len(batch)
-            av = batch_loss / len(active)
-            sums.append(av)
-            print(f"CYCLE {step_num:02d} {phase} {pass_no+1}/{repeats} "
-                  f"loss={av:.5f} elapsed={time.time()-started:.1f}s", flush=True)
-    model.refresh_prior()
-    set_trainable(model.encoder, True)
-    set_trainable(model.decoder, True)
-    return float(np.mean(sums))
+                    ordered = rng.permutation(active)
+                    next_batch, sum_loss = 0, 0.0
+                desc = f"{label} C{cyc:02}/{args.cycles:02} {phase} {pass_idx+1}/{repeats}"
+                # Standard tqdm integrates with Kaggle output; additionally
+                # emit line-based progress so the parent subprocess can log it.
+                bar = tqdm(total=len(ordered), initial=next_batch,
+                           desc=desc, unit="user", dynamic_ncols=True,
+                           mininterval=3.0, leave=False, file=PROGRESS_STREAM,
+                           disable=args.no_tqdm)
+                batches_since_save = 0
+                try:
+                    for begin in range(next_batch, len(ordered), args.batch):
+                        batch = ordered[begin:begin + args.batch]
+                        x = rows_to_tensor(X, batch, device)
+                        if phase == "encoder":
+                            mu, logvar = model.encoder(x, denoise=True)
+                            z = model.sample(mu, logvar)
+                            logits = model.decoder(z)
+                            recon = -(F.log_softmax(logits, dim=-1) * x).sum(dim=-1)
+                            beta = args.gamma * x.sum(dim=-1)
+                            kl = model.composite_kl(z, mu, logvar, x)
+                            loss = (recon + beta * kl).mean()
+                        else:
+                            with torch.no_grad():
+                                mu, logvar = model.encoder(x, denoise=False)
+                                z = model.sample(mu, logvar)
+                            logits = model.decoder(z)
+                            loss = (-(F.log_softmax(logits, dim=-1) * x).sum(dim=-1)).mean()
+                        if not torch.isfinite(loss):
+                            raise FloatingPointError(f"Non-finite training loss at cycle {cyc}")
+                        opt.zero_grad(set_to_none=True)
+                        loss.backward()
+                        torch.nn.utils.clip_grad_norm_(
+                            model.encoder.parameters() if phase == "encoder" else model.decoder.parameters(),
+                            max_norm=10.0,
+                        )
+                        opt.step()
+                        sum_loss += float(loss.detach()) * len(batch)
+                        next_batch = begin + len(batch)
+                        batches_since_save += 1
+                        position.update({
+                            "cycle": cyc, "phase_idx": phase_idx,
+                            "pass_idx": pass_idx, "next_batch": next_batch,
+                            "ordered": ordered.tolist(),
+                            "running_loss_sum": sum_loss,
+                        })
+                        bar.update(len(batch))
+                        bar.set_postfix(loss=f"{float(loss.detach()):.3f}")
+                        if batches_since_save >= args.checkpoint_every:
+                            save_latest()
+                            batches_since_save = 0
+                            print(f"\n[{label}] Saved at C{cyc} {phase} "
+                                  f"pass {pass_idx+1}, {next_batch}/{len(ordered)} users", flush=True)
+                finally:
+                    bar.close()
+                av = sum_loss / len(active)
+                position["cycle_losses"].append(float(av))
+                position.update({"ordered": None, "next_batch": 0, "running_loss_sum": 0.0})
+                if pass_idx + 1 < repeats:
+                    position.update({"phase_idx": phase_idx, "pass_idx": pass_idx + 1})
+                elif phase_idx == 0:
+                    position.update({"phase_idx": 1, "pass_idx": 0})
+                else:
+                    position.update({"phase_idx": 2, "pass_idx": 0})
+                save_latest()  # Always save after each completed pass.
+                print(f"[{label}] C{cyc} {phase} pass {pass_idx+1}/{repeats} "
+                      f"loss={av:.5f} | saved", flush=True)
+        model.refresh_prior()
+        set_trainable(model.encoder, True)
+        set_trainable(model.decoder, True)
+        cyc_loss = float(np.mean(position["cycle_losses"]))
+        trace = {"cycle": cyc, "train_loss": cyc_loss}
+        if validation is not None:
+            candidate = recommend_topk(model, X, valid_rows, device, 20, args.infer_batch, pop)
+            metric = calculate_metrics(candidate, valid_rows, truth, (20,))
+            trace.update(metric)
+            score = float(metric["NDCG@20"])
+            print(f"[{label}] C{cyc}/{args.cycles}: NDCG@20={score:.6f} "
+                  f"Recall@20={metric['Recall@20']:.6f} "
+                  f"best={max(best_metric, score):.6f}", flush=True)
+            if score > best_metric + args.min_delta:
+                best_metric, best_cycle, stale = score, cyc, 0
+                _atomic_torch_save({"model": model.state_dict(),
+                                    "cycle": cyc, "metric": score,
+                                    "fingerprint": fingerprint}, best_path)
+            else:
+                stale += 1
+            if cyc >= args.min_cycles and stale >= args.patience:
+                early_stopped = True
+                print(f"[{label}] Early stopped; best cycle={best_cycle}", flush=True)
+        traces.append(trace)
+        position = _init_position()
+        position["cycle"] = cyc + 1
+        save_latest()  # After metrics, early-stopping & prior refresh.
+        print(f"[{label}] Completed cycle {cyc} / {args.cycles} "
+              f"| checkpoint saved | elapsed {time.time() - last_time:.1f}s", flush=True)
+    if validation is not None:
+        if not best_path.exists():
+            raise RuntimeError("Best validation checkpoint missing")
+        best = _torch_load(best_path, "cpu")
+        if best.get("fingerprint") != fingerprint:
+            raise RuntimeError("Best checkpoint has unexpected fingerprint")
+        model.load_state_dict(best["model"])
+        print(f"[{label}] Restored best cycle={best_cycle}, NDCG@20={best_metric:.6f}", flush=True)
+    else:
+        best_cycle = min(args.cycles, position["cycle"] - 1)
+    model.eval()
+    return model, traces, best_cycle
 
 
 @torch.inference_mode()
-def recommend_topk(model, X, users, device, topk, batch, popularity):
+def recommend_topk(model, X, users, device, topk, batch, popularity, description="INFERENCE"):
     model.eval()
     n_items = X.shape[1]
     k = min(topk, n_items)
     ranks = np.empty((len(users), k), dtype=np.int32)
-    for begin in range(0, len(users), batch):
+    for begin in tqdm(range(0, len(users), batch), desc=description, unit="batch",
+                      mininterval=5.0, file=PROGRESS_STREAM, leave=False):
         batch_users = np.asarray(users[begin:begin + batch], dtype=np.int64)
         raw = model.score(rows_to_tensor(X, batch_users, device)).float().cpu().numpy()
         for j, u in enumerate(batch_users):
@@ -296,52 +617,6 @@ def popularity_metrics(X, users, truth, k=20):
     return calculate_metrics(result, users, truth, (k,))
 
 
-def train_model(X, args, device, label, validation=None):
-    model = IndependentRecVAE(X.shape[1], args.hidden, args.latent, args.dropout).to(device)
-    opt_encoder = torch.optim.Adam(model.encoder.parameters(), lr=args.lr)
-    opt_decoder = torch.optim.Adam(model.decoder.parameters(), lr=args.lr)
-    rng = np.random.default_rng(args.seed + 17)
-    pop = np.asarray(X.sum(axis=0)).ravel().astype(np.float32)
-    best_state = None
-    best_metric = -1.
-    best_cycle = 0
-    stale = 0
-    traces = []
-    start = time.time()
-    outer_cycles = args.cycles
-    if validation is not None:
-        valid_rows, truth = validation
-    for cyc in range(1, outer_cycles + 1):
-        loss = train_cycle(model, X, args, device, rng, opt_encoder, opt_decoder, cyc, start)
-        trace = {"cycle": cyc, "train_loss": loss}
-        if validation is not None:
-            candidate = recommend_topk(model, X, valid_rows, device, 20, args.infer_batch, pop)
-            metric = calculate_metrics(candidate, valid_rows, truth, (20,))
-            trace.update(metric)
-            score = metric["NDCG@20"]
-            print(f"{label} cycle={cyc} NDCG@20={score:.6f} Recall@20={metric['Recall@20']:.6f}", flush=True)
-            if score > best_metric + args.min_delta:
-                best_metric = score
-                best_cycle = cyc
-                stale = 0
-                best_state = copy.deepcopy(model.state_dict())
-            else:
-                stale += 1
-            traces.append(trace)
-            if cyc >= args.min_cycles and stale >= args.patience:
-                print(f"Early stop at cycle {cyc}; best cycle={best_cycle}", flush=True)
-                break
-        else:
-            traces.append(trace)
-    if validation is not None:
-        if best_state is None:
-            raise RuntimeError("No valid checkpoint selected")
-        model.load_state_dict(best_state)
-        print(f"{label} restored best checkpoint at cycle {best_cycle} metric={best_metric:.6f}")
-    else:
-        best_cycle = outer_cycles
-    model.eval()
-    return model, traces, best_cycle
 
 
 def get_args():
@@ -364,7 +639,17 @@ def get_args():
     ap.add_argument("--min-cycles", type=int, default=6)
     ap.add_argument("--min-delta", type=float, default=0.00005)
     ap.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
+    ap.add_argument("--checkpoint-dir", type=str, default=None,
+                    help="Persistent writable checkpoint root; shared across run IDs")
+    ap.add_argument("--resume-from", type=str, default="auto",
+                    help="auto scans attached /kaggle/input outputs; none disables external scan; or path")
+    ap.add_argument("--checkpoint-every", type=int, default=80,
+                    help="Save precise training progress after N batches and after every pass")
+    ap.add_argument("--no-resume", action="store_true", help="Ignore existing checkpoints")
+    ap.add_argument("--no-tqdm", action="store_true", help="Disable training progress bars")
     args = ap.parse_args()
+    if args.checkpoint_every < 1:
+        ap.error("--checkpoint-every must be >= 1")
     if args.batch < 1 or args.infer_batch < 1 or args.cycles < 1:
         ap.error("Batch sizes and cycle counts must be positive")
     return args
@@ -388,6 +673,13 @@ def main():
           f"items={X.shape[1]} interactions={X.nnz}", flush=True)
     if device.type == "cpu" and X.shape[1] > 10000:
         print("WARNING: CPU training may be very slow; Kaggle GPU recommended", flush=True)
+    # Exact training-file checksum protects against invalid resume after data changes.
+    digest = hashlib.sha256()
+    with (root / DATA_FILES[0]).open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            digest.update(chunk)
+    data_hash = digest.hexdigest()
+    print(f"Input data_train.csv SHA256: {data_hash[:16]}", flush=True)
     summary = {
         "version": VERSION, "architecture": "RecVAE composite-prior alternating encoder/decoder",
         "seed": args.seed, "device": str(device), "input_folder": str(root),
@@ -401,7 +693,7 @@ def main():
         print(f"Holdout: {len(eligible)} eligible users, {sum(map(len, holdout.values()))} positives", flush=True)
         pop_ref = popularity_metrics(train, eligible, holdout)
         print("Popularity reference:", pop_ref, flush=True)
-        model, trace, selected_cycles = train_model(train, args, device, "VALIDATION", (eligible, holdout))
+        model, trace, selected_cycles = train_model(train, args, device, "VALIDATION", (eligible, holdout), data_hash)
         popularity = np.asarray(train.sum(axis=0)).ravel().astype(np.float32)
         max_topk = min(512, X.shape[1])
         recs = recommend_topk(model, train, eligible, device, max_topk, args.infer_batch, popularity)
@@ -433,7 +725,7 @@ def main():
             torch.cuda.manual_seed_all(args.seed + 222)
         final_args = copy.copy(args)
         final_args.cycles = selected_cycles
-        model, trace_final, _ = train_model(X, final_args, device, "FINAL")
+        model, trace_final, _ = train_model(X, final_args, device, "FINAL", data_hash=data_hash)
         popularity = np.asarray(X.sum(axis=0)).ravel().astype(np.float32)
         predictions = recommend_topk(model, X, targets, device, 20, args.infer_batch, popularity)
         recommendation_str = [" ".join(map(str, item_ids.take(indices).tolist())) for indices in predictions]
@@ -450,6 +742,8 @@ def main():
         (out / "v002_metrics.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
         print(f"Submission saved: {filename}", flush=True)
     print(f"{VERSION} complete. All outputs: {out}", flush=True)
+    print("NOTE: Kaggle /working checkpoints survive another session only if its output "
+          "was saved and reattached via Add Input (or a persistent Dataset).", flush=True)
 
 
 if __name__ == "__main__":
