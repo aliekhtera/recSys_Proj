@@ -11,6 +11,7 @@ from scipy.linalg import solve
 from threadpoolctl import threadpool_limits
 
 VERSION = "V007"
+PATCH = "cpu_linear_solve_1"
 CHANNELS = ("bm25", "rp3", "userknn", "ridge", "ials", "lightgcn", "masked_ae")
 DISC = 1 / np.log2(np.arange(2, 22))
 def log(s): print(s, flush=True)
@@ -113,9 +114,18 @@ def classic(x,name,c):
         z=(sp.diags(np.maximum(ud,1)**(-.5))@x).tocsr()
         return chunksim(z,z.T.tocsr(),c["k"])
     raise ValueError(name)
+def solve_linear_cpu(system,rhs):
+    """Exact batched linear solve on CPU, with one RHS per system."""
+    if not (np.isfinite(system).all() and np.isfinite(rhs).all()):
+        raise ValueError("Non-finite linear system")
+    w=np.linalg.solve(np.ascontiguousarray(system),np.ascontiguousarray(rhs)[...,None]).squeeze(-1)
+    if not np.isfinite(w).all():
+        raise ValueError("Non-finite linear solution")
+    return w
 def local_ridge(x,c,device):
     """Per-target ridge on co-occurring neighbors; signed weights, zero self.
     Exact solution of the restricted regression, not full EASE or SLIM."""
+    log("Local ridge: CPU LAPACK solver")
     deg=degrees(x); gram=(x.T@x).tocsr(); gram.sort_indices()
     k=min(c["k"],x.shape[1]-1); src=[]; dst=[]; val=[]
     for start in range(0,x.shape[1],128):
@@ -133,12 +143,9 @@ def local_ridge(x,c,device):
         rhs=np.asarray(gram[n.ravel(),np.repeat(target,k)]).reshape(len(n),k).astype(np.float32)
         g*=ok[:,:,None]*ok[:,None,:]; rhs*=ok
         g[:,np.arange(k),np.arange(k)]+=c["reg"]
-        if device is None or device.type=="cpu":
-            ww=np.linalg.solve(g,rhs[...,None]).squeeze(-1)
-        else:
-            import torch
-            with torch.no_grad():
-                ww=torch.linalg.solve(torch.from_numpy(g).to(device),torch.from_numpy(rhs[...,None]).to(device)).squeeze(-1).cpu().numpy()
+        # Small regularized systems use CPU LAPACK. Avoid the CUDA linalg
+        # solver, which raised an illegal-address error on the Kaggle runtime.
+        ww=solve_linear_cpu(g,rhs)
         src.append(n[ok]); dst.append(np.broadcast_to(target[:,None],n.shape)[ok]); val.append(ww[ok])
         if start%4096==0: log(f"Local ridge: {stop}/{x.shape[1]} targets")
     return sp.csr_matrix((np.concatenate(val),(np.concatenate(src),np.concatenate(dst))),shape=(x.shape[1],x.shape[1]),dtype=np.float32)
@@ -332,6 +339,7 @@ def fit_ials(x,c,args,device,stage,truth=None,users=None):
     """Implicit ALS: exact alternating regularized confidence-weighted solves."""
     import torch
     set_seed(args.seed)
+    log(f"{stage}/ials: {device} Gram products, CPU LAPACK solves")
     n,m=x.shape; d=c["dim"]; alpha=c["alpha"]; reg=c["reg"]
     U=torch.zeros(n,d,device=device); V=torch.randn(m,d,device=device)*.01
     xt=x.T.tocsr(); pu,pi=x.nonzero()
@@ -360,7 +368,10 @@ def fit_ials(x,c,args,device,stage,truth=None,users=None):
                 yy=Y[torch.as_tensor(ix,device=device)]*torch.as_tensor(mask,device=device)[...,None]
                 system=base[None]+alpha*torch.bmm(yy.transpose(1,2),yy)
                 rhs=(1+alpha)*yy.sum(1)
-                out[torch.as_tensor(ii,device=device)]=torch.linalg.solve(system,rhs[...,None]).squeeze(-1)
+                # Keep factor matrices and Gram products on the selected device,
+                # but perform the small exact solves with CPU LAPACK.
+                solution=solve_linear_cpu(system.detach().cpu().numpy(),rhs.detach().cpu().numpy())
+                out[torch.as_tensor(ii,device=device)]=torch.as_tensor(solution,dtype=Y.dtype,device=device)
         return out
     def make_score(U,V):
         return lambda ids:(U[torch.as_tensor(ids,device=device)]@V.T).cpu().numpy()
@@ -668,11 +679,11 @@ def run(args):
     if device.type=="cpu":log("WARNING: GPU strongly recommended for neural training.")
     set_seed(args.seed)
     x,us,it,target,sample=load_data(args.data)
-    log(f"{VERSION}: {x.shape[0]} users, {x.shape[1]} items, {x.nnz} interactions, {len(target)} targets, {device}")
+    log(f"{VERSION} ({PATCH}): {x.shape[0]} users, {x.shape[1]} items, {x.nnz} interactions, {len(target)} targets, {device}")
     # Submit-only still selects parameters without observing competition test labels.
     outer,truth=split(x,args.validation_seed)
     log(f"Outer edges: {outer.nnz} train / {truth.nnz} holdout")
-    result={"version":VERSION,"architecture":"BM25 + RP3 + UserKNN + local ridge + implicit ALS + LightGCN-BPR + masked full-softmax AE + OOF LambdaMART","users":x.shape[0],"items":x.shape[1],"interactions":x.nnz,"targets":len(target),"device":str(device),"seed":args.seed,"validation_seed":args.validation_seed,"data_sha256":digest(x),"outer_train_sha256":digest(outer),"outer_truth_sha256":digest(truth),"protocol":"Global 20% outer holdout; inner tuning; disjoint query-user OOF; no outer selection","hyperparameters":vars(args)}
+    result={"version":VERSION,"patch":PATCH,"linear_solver":"CPU NumPy LAPACK","architecture":"BM25 + RP3 + UserKNN + local ridge + implicit ALS + LightGCN-BPR + masked full-softmax AE + OOF LambdaMART","users":x.shape[0],"items":x.shape[1],"interactions":x.nnz,"targets":len(target),"device":str(device),"seed":args.seed,"validation_seed":args.validation_seed,"data_sha256":digest(x),"outer_train_sha256":digest(outer),"outer_truth_sha256":digest(truth),"protocol":"Global 20% outer holdout; inner tuning; disjoint query-user OOF; no outer selection","hyperparameters":vars(args)}
     with threadpool_limits(limits=args.threads):
         params,weights,tune_users,trials=tune(outer,target,args,device)
         result["selected_models"]=params;result["tuning"]=trials
