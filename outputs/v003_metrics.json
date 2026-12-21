@@ -1,0 +1,99 @@
+{
+  "version": "V003",
+  "architecture": "Sparse neighborhood + EASE + spectral + LambdaMART",
+  "input_folder": "/kaggle/input/competitions/recommender-systems-2026-competition-polimi",
+  "device": "cuda",
+  "seed": 20261220,
+  "users": 20000,
+  "items": 34908,
+  "interactions": 504512,
+  "hyperparameters": {
+    "data": "/kaggle/input/competitions/recommender-systems-2026-competition-polimi",
+    "output": "/kaggle/working/recsys_runs/v003/20261220T143529Z_c042cfaa/outputs",
+    "mode": "both",
+    "seed": 20261220,
+    "validation_seed": 106139,
+    "device": "cuda",
+    "threads": 4,
+    "ease_core": 4500,
+    "ease_ridge": 75.0,
+    "neighbor_k": 240,
+    "svd_dim": 160,
+    "width": 512,
+    "top_per_model": 160,
+    "infer_batch": 64,
+    "oof_folds": 3,
+    "oof_users": 7500,
+    "ranker_rounds": 450,
+    "ranker_depth": 5,
+    "ranker_lr": 0.045,
+    "ranker_patience": 40,
+    "checkpoint_dir": "/kaggle/working/recsys_checkpoints",
+    "resume_from": "auto",
+    "no_resume": false,
+    "no_tqdm": false,
+    "checkpoint_every": 80
+  },
+  "data_sha256_prefix": "427c5af3f1a50a2e4ae2",
+  "protocol": {
+    "outer": "Global 20% edge mask, R10-compatible seed",
+    "validation_seed": 106139,
+    "population": "Competition target users with at least one held-out interaction",
+    "oof": "Disjoint user-block masked positives; independent retrieval fit per fold",
+    "ranker_tuning": "Reserved OOF users; outer labels never used for selection"
+  },
+  "ranker": {
+    "method": "xgboost_lambdamart",
+    "best_round": 69,
+    "positive_queries": 5293,
+    "train_queries": 4341,
+    "tuning_queries": 952,
+    "tuning_ndcg_at_20": 0.20434728494409643,
+    "parameters": {
+      "objective": "rank:ndcg",
+      "eval_metric": "ndcg@20",
+      "tree_method": "hist",
+      "max_depth": 5,
+      "eta": 0.045,
+      "min_child_weight": 8,
+      "subsample": 0.85,
+      "colsample_bytree": 0.9,
+      "reg_lambda": 12.0,
+      "reg_alpha": 0.1,
+      "seed": 20261220,
+      "nthread": 4
+    }
+  },
+  "validation": {
+    "popularity": {
+      "NDCG@20": 0.037662035670883734,
+      "Recall@20": 0.054160007689928576,
+      "users": 13721
+    },
+    "RRF": {
+      "NDCG@20": 0.12661652782750835,
+      "Recall@20": 0.16549018543396407,
+      "users": 13721
+    },
+    "V003": {
+      "NDCG@20": 0.13956335156282065,
+      "Recall@20": 0.18116332892689918,
+      "users": 13721
+    },
+    "candidate_coverage": {
+      "hits_in_pool": 47967,
+      "total_positives": 91631,
+      "candidate_recall": 0.5234800449629492
+    },
+    "target": 0.17,
+    "historical_reference": 0.15609
+  },
+  "validation_plot": "/kaggle/working/recsys_runs/v003/20261220T143529Z_c042cfaa/outputs/v003_validation.png",
+  "submission": {
+    "path": "/kaggle/working/recsys_runs/v003/20261220T143529Z_c042cfaa/outputs/submission_v003.csv",
+    "users": 15002,
+    "items_per_user": 20
+  },
+  "elapsed_seconds": 542.8,
+  "checkpoint_dir": "/kaggle/working/recsys_checkpoints/v003_1bf79d24e5743b434de7"
+}

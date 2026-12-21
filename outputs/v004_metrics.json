@@ -1,0 +1,169 @@
+{
+  "version": "V004",
+  "architecture": "Sparse retrieval + LightGCN contrastive graph + LambdaMART",
+  "input_folder": "/kaggle/input/competitions/recommender-systems-2026-competition-polimi",
+  "device": "cuda",
+  "seed": 20261220,
+  "users": 20000,
+  "items": 34908,
+  "interactions": 504512,
+  "hyperparameters": {
+    "data": "/kaggle/input/competitions/recommender-systems-2026-competition-polimi",
+    "output": "/kaggle/working/recsys_runs/v004/20261220T172647Z_a8ea9629/outputs",
+    "mode": "both",
+    "seed": 20261220,
+    "validation_seed": 106139,
+    "device": "cuda",
+    "threads": 4,
+    "ease_core": 4500,
+    "ease_ridge": 75.0,
+    "neighbor_k": 320,
+    "svd_dim": 160,
+    "width": 768,
+    "top_per_model": 240,
+    "infer_batch": 64,
+    "oof_folds": 3,
+    "oof_users": 9000,
+    "no_refit_ranker_full": false,
+    "graph_epochs": 6,
+    "graph_dim": 64,
+    "graph_layers": 2,
+    "graph_batch": 16384,
+    "graph_lr": 0.002,
+    "graph_reg": 0.0001,
+    "graph_noise": 0.1,
+    "graph_temperature": 0.2,
+    "graph_cl_weight": 0.02,
+    "ranker_rounds": 450,
+    "ranker_depth": 5,
+    "ranker_lr": 0.045,
+    "ranker_patience": 40,
+    "checkpoint_dir": "/kaggle/working/recsys_checkpoints",
+    "resume_from": "auto",
+    "no_resume": false,
+    "no_tqdm": false,
+    "checkpoint_every": 80
+  },
+  "data_sha256_prefix": "427c5af3f1a50a2e4ae2",
+  "protocol": {
+    "outer": "Global 20% edge mask, R10-compatible seed",
+    "validation_seed": 106139,
+    "population": "Competition target users with at least one held-out interaction",
+    "oof": "Disjoint user-block masked positives; independent retrieval fit per fold",
+    "ranker_tuning": "Reserved OOF users including candidate-negative queries; custom full-truth NDCG@20",
+    "submission_fit": "Separate full-data OOF ranker in both mode unless explicitly disabled"
+  },
+  "ranker": {
+    "method": "xgboost_lambdamart",
+    "best_round": 24,
+    "positive_queries": 6925,
+    "train_queries": 5681,
+    "tuning_queries": 1620,
+    "tuning_queries_without_positive_candidate": 376,
+    "tuning_candidate_positive_rate": 0.7679012345679013,
+    "tuning_ndcg_at_20": 0.106598,
+    "tuning_metric": "NDCG@20 normalized by all per-user masked positives",
+    "parameters": {
+      "objective": "rank:ndcg",
+      "disable_default_eval_metric": true,
+      "tree_method": "hist",
+      "max_depth": 5,
+      "eta": 0.045,
+      "min_child_weight": 8,
+      "subsample": 0.85,
+      "colsample_bytree": 0.9,
+      "reg_lambda": 12.0,
+      "reg_alpha": 0.1,
+      "seed": 20261220,
+      "nthread": 4
+    }
+  },
+  "validation": {
+    "popularity": {
+      "NDCG@20": 0.037662035670883734,
+      "Recall@20": 0.054160007689928576,
+      "users": 13721
+    },
+    "RRF": {
+      "NDCG@20": 0.1279345984587442,
+      "Recall@20": 0.16831836829435778,
+      "users": 13721
+    },
+    "V004": {
+      "NDCG@20": 0.1371691651376297,
+      "Recall@20": 0.17879022736361597,
+      "users": 13721
+    },
+    "candidate_coverage": {
+      "hits_in_pool": 55289,
+      "total_positives": 91631,
+      "candidate_recall": 0.6033874998635833,
+      "per_channel_hits_in_fused_pool": {
+        "cosine": 42743,
+        "walk": 42823,
+        "ease": 25716,
+        "spectral": 34181,
+        "graph": 33191
+      },
+      "per_channel_recall_in_fused_pool": {
+        "cosine": 0.4664687714856326,
+        "walk": 0.4673418384607829,
+        "ease": 0.280647379162074,
+        "spectral": 0.3730287784701684,
+        "graph": 0.36222457465268304
+      },
+      "history_segments": {
+        "history_0_4": {
+          "NDCG@20": 0.11037598869078608,
+          "Recall@20": 0.18206071368171822,
+          "users": 1314
+        },
+        "history_5_14": {
+          "NDCG@20": 0.11460869477565334,
+          "Recall@20": 0.1841339398803744,
+          "users": 5399
+        },
+        "history_15_plus": {
+          "NDCG@20": 0.15957359055650272,
+          "Recall@20": 0.17406018699547024,
+          "users": 7008
+        }
+      }
+    },
+    "target": 0.17,
+    "historical_reference": 0.15609
+  },
+  "validation_plot": "/kaggle/working/recsys_runs/v004/20261220T172647Z_a8ea9629/outputs/v004_validation.png",
+  "submission_ranker": {
+    "method": "xgboost_lambdamart",
+    "best_round": 98,
+    "positive_queries": 7393,
+    "train_queries": 6067,
+    "tuning_queries": 1620,
+    "tuning_queries_without_positive_candidate": 294,
+    "tuning_candidate_positive_rate": 0.8185185185185185,
+    "tuning_ndcg_at_20": 0.131458,
+    "tuning_metric": "NDCG@20 normalized by all per-user masked positives",
+    "parameters": {
+      "objective": "rank:ndcg",
+      "disable_default_eval_metric": true,
+      "tree_method": "hist",
+      "max_depth": 5,
+      "eta": 0.045,
+      "min_child_weight": 8,
+      "subsample": 0.85,
+      "colsample_bytree": 0.9,
+      "reg_lambda": 12.0,
+      "reg_alpha": 0.1,
+      "seed": 20261220,
+      "nthread": 4
+    }
+  },
+  "submission": {
+    "path": "/kaggle/working/recsys_runs/v004/20261220T172647Z_a8ea9629/outputs/submission_v004.csv",
+    "users": 15002,
+    "items_per_user": 20
+  },
+  "elapsed_seconds": 1109.94,
+  "checkpoint_dir": "/kaggle/working/recsys_checkpoints/v004_e936ab2d83074bc95636"
+}

@@ -1,0 +1,384 @@
+{
+  "architecture": "LightGCL(SVD-contrastive graph) + PureSVD + RP3beta + BM25-ItemKNN + UserKNN + RRF",
+  "data_sha256": "017f619809a310f1d0a9ed073975f895c52e1fd574a62acae25417de3dc5b2ea",
+  "device": "cuda",
+  "elapsed_seconds": 435.15,
+  "historical_reference": {
+    "R21_NDCG_at_20": 0.15609,
+    "note": "Historical reference only; direct comparison requires identical data fingerprint, split, and eligible-user population."
+  },
+  "hyperparameters": {
+    "batch_size": 32768,
+    "checkpoint_dir": "/kaggle/working/recsys_checkpoints/v006",
+    "cl_batch": 2048,
+    "cl_weight": 0.03,
+    "data": "/kaggle/input/competitions/recommender-systems-2026-competition-polimi",
+    "epochs": 18,
+    "factors": 64,
+    "force_cpu": false,
+    "infer_batch": 128,
+    "layers": 2,
+    "lr": 0.001,
+    "min_delta": 5e-05,
+    "min_epochs": 6,
+    "mode": "both",
+    "neighbor_k": 500,
+    "no_resume": false,
+    "no_tqdm": false,
+    "output": "/kaggle/working/recsys_runs/v006/20261220T195103Z_3492cca6/outputs",
+    "patience": 4,
+    "pool_size": 2500,
+    "reg": 0.0001,
+    "resume_from": "auto",
+    "rp3_alpha": 0.65,
+    "rp3_beta": 0.3,
+    "rrf_k": 40,
+    "seed": 42,
+    "svd_dim": 96,
+    "temperature": 0.2,
+    "threads": 4,
+    "topk": 600,
+    "user_knn_k": 200,
+    "validation_fraction": 0.2,
+    "validation_seed": 106139
+  },
+  "interactions": 504512,
+  "items": 34908,
+  "seed": 42,
+  "submission": {
+    "candidate_pool_size": 2500,
+    "channels": [
+      "lightgcl",
+      "puresvd",
+      "rp3beta",
+      "bm25_itemknn",
+      "userknn"
+    ],
+    "full_fit_lightgcl_epochs": 18,
+    "items_per_user": 20,
+    "path": "/kaggle/working/recsys_runs/v006/20261220T195103Z_3492cca6/outputs/submission_v006.csv",
+    "rrf_k": 40,
+    "users": 15002
+  },
+  "users": 20000,
+  "validation": {
+    "candidate_pool": {
+      "candidate_recall": 0.6997533505042127,
+      "pool_size": 2500,
+      "recall_at_100": 0.33585803466189373,
+      "recall_at_1000": 0.6404483345702187,
+      "recall_at_1500": 0.6793883965600035,
+      "recall_at_2000": 0.6993822848910813,
+      "recall_at_250": 0.45898633605448114,
+      "recall_at_500": 0.5568712620596324,
+      "unique_candidates_mean": 1812.5713556851313
+    },
+    "fused": {
+      "NDCG@20": 0.12532989285053628,
+      "Recall@20": 0.17198886526883367,
+      "candidate_recall_at_pool": 0.6997533505042127,
+      "history_segments": {
+        "history_15_plus": {
+          "NDCG@20": 0.1459745728519201,
+          "Recall@20": 0.16458401826925895,
+          "hits_at_20": 10558,
+          "positives": 74616,
+          "users": 7008
+        },
+        "history_1_4": {
+          "NDCG@20": 0.09199570842752385,
+          "Recall@20": 0.1752348311754252,
+          "hits_at_20": 409,
+          "positives": 2401,
+          "users": 1313
+        },
+        "history_5_14": {
+          "NDCG@20": 0.10663936991994129,
+          "Recall@20": 0.1808110942997033,
+          "hits_at_20": 2575,
+          "positives": 14611,
+          "users": 5399
+        }
+      },
+      "hits_at_20": 13542,
+      "positives": 91628,
+      "users": 13720
+    },
+    "leave_one_out": {
+      "bm25_itemknn": {
+        "NDCG@20": 0.11919838516790075,
+        "Recall@20": 0.1651161026537273,
+        "hits_at_20": 13087,
+        "positives": 91628,
+        "users": 13720
+      },
+      "lightgcl": {
+        "NDCG@20": 0.12619111170041297,
+        "Recall@20": 0.17228711054807327,
+        "hits_at_20": 13575,
+        "positives": 91628,
+        "users": 13720
+      },
+      "puresvd": {
+        "NDCG@20": 0.1318521322907589,
+        "Recall@20": 0.173504053499188,
+        "hits_at_20": 13776,
+        "positives": 91628,
+        "users": 13720
+      },
+      "rp3beta": {
+        "NDCG@20": 0.11541646362717779,
+        "Recall@20": 0.16245283320101211,
+        "hits_at_20": 12729,
+        "positives": 91628,
+        "users": 13720
+      },
+      "userknn": {
+        "NDCG@20": 0.1219790971325596,
+        "Recall@20": 0.1685406092238026,
+        "hits_at_20": 13501,
+        "positives": 91628,
+        "users": 13720
+      }
+    },
+    "lightgcl_training": {
+      "best_epoch": 18,
+      "best_validation_ndcg": 0.0034902762574680044,
+      "epochs_completed": 18,
+      "history": [
+        {
+          "NDCG@20": 0.0003670072903949842,
+          "Recall@20": 0.0005685741517387958,
+          "bad_epochs": 0,
+          "best_NDCG@20": 0.0003670072903949842,
+          "epoch": 1,
+          "train_loss": 0.08919144235551357
+        },
+        {
+          "NDCG@20": 0.00038455112832100666,
+          "Recall@20": 0.0005491429098542869,
+          "bad_epochs": 1,
+          "best_NDCG@20": 0.0003670072903949842,
+          "epoch": 2,
+          "train_loss": 0.08889938160203971
+        },
+        {
+          "NDCG@20": 0.00039708321719343875,
+          "Recall@20": 0.0005721484510866606,
+          "bad_epochs": 2,
+          "best_NDCG@20": 0.0003670072903949842,
+          "epoch": 3,
+          "train_loss": 0.088567948112121
+        },
+        {
+          "NDCG@20": 0.00042371798648100343,
+          "Recall@20": 0.0006081709546720823,
+          "bad_epochs": 0,
+          "best_NDCG@20": 0.00042371798648100343,
+          "epoch": 4,
+          "train_loss": 0.08842056688780968
+        },
+        {
+          "NDCG@20": 0.00046963139076094414,
+          "Recall@20": 0.0007020346949750337,
+          "bad_epochs": 1,
+          "best_NDCG@20": 0.00042371798648100343,
+          "epoch": 5,
+          "train_loss": 0.08820555101220424
+        },
+        {
+          "NDCG@20": 0.0004945994980696836,
+          "Recall@20": 0.0007259723939357494,
+          "bad_epochs": 0,
+          "best_NDCG@20": 0.0004945994980696836,
+          "epoch": 6,
+          "train_loss": 0.08797420776234223
+        },
+        {
+          "NDCG@20": 0.0005351826106474032,
+          "Recall@20": 0.0007895349853773496,
+          "bad_epochs": 1,
+          "best_NDCG@20": 0.0004945994980696836,
+          "epoch": 7,
+          "train_loss": 0.08772059229130928
+        },
+        {
+          "NDCG@20": 0.0005671495323096226,
+          "Recall@20": 0.0008144931207152501,
+          "bad_epochs": 0,
+          "best_NDCG@20": 0.0005671495323096226,
+          "epoch": 8,
+          "train_loss": 0.08752517459484246
+        },
+        {
+          "NDCG@20": 0.0006374029465708715,
+          "Recall@20": 0.0009300869346649478,
+          "bad_epochs": 0,
+          "best_NDCG@20": 0.0006374029465708715,
+          "epoch": 9,
+          "train_loss": 0.08737849128934053
+        },
+        {
+          "NDCG@20": 0.0007295373242134525,
+          "Recall@20": 0.0010782482647559801,
+          "bad_epochs": 0,
+          "best_NDCG@20": 0.0007295373242134525,
+          "epoch": 10,
+          "train_loss": 0.08708796191674012
+        },
+        {
+          "NDCG@20": 0.0008141218599938438,
+          "Recall@20": 0.0011914110200800855,
+          "bad_epochs": 0,
+          "best_NDCG@20": 0.0008141218599938438,
+          "epoch": 11,
+          "train_loss": 0.0869009165236583
+        },
+        {
+          "NDCG@20": 0.0009703543792264218,
+          "Recall@20": 0.0013744724995107434,
+          "bad_epochs": 0,
+          "best_NDCG@20": 0.0009703543792264218,
+          "epoch": 12,
+          "train_loss": 0.08676029011034049
+        },
+        {
+          "NDCG@20": 0.0012548843162179062,
+          "Recall@20": 0.0018523020515926465,
+          "bad_epochs": 0,
+          "best_NDCG@20": 0.0012548843162179062,
+          "epoch": 13,
+          "train_loss": 0.08648080937564373
+        },
+        {
+          "NDCG@20": 0.0015641247907560336,
+          "Recall@20": 0.002272063706642995,
+          "bad_epochs": 0,
+          "best_NDCG@20": 0.0015641247907560336,
+          "epoch": 14,
+          "train_loss": 0.08633296134380194
+        },
+        {
+          "NDCG@20": 0.0019546950841247534,
+          "Recall@20": 0.0028072513575834027,
+          "bad_epochs": 0,
+          "best_NDCG@20": 0.0019546950841247534,
+          "epoch": 15,
+          "train_loss": 0.08613572054757522
+        },
+        {
+          "NDCG@20": 0.002399172147047853,
+          "Recall@20": 0.0033850951647531463,
+          "bad_epochs": 0,
+          "best_NDCG@20": 0.002399172147047853,
+          "epoch": 16,
+          "train_loss": 0.08596708152729732
+        },
+        {
+          "NDCG@20": 0.0028628557445387545,
+          "Recall@20": 0.0038675489096259516,
+          "bad_epochs": 0,
+          "best_NDCG@20": 0.0028628557445387545,
+          "epoch": 17,
+          "train_loss": 0.08584354703242962
+        },
+        {
+          "NDCG@20": 0.0034902762574680044,
+          "Recall@20": 0.004476618223153982,
+          "bad_epochs": 0,
+          "best_NDCG@20": 0.0034902762574680044,
+          "epoch": 18,
+          "train_loss": 0.08558110735164239
+        }
+      ]
+    },
+    "overfit_audit": {
+      "best_epoch": 18,
+      "early_stopping_patience": 4,
+      "interpretation": "Monitor validation NDCG against training loss; stop at the best validation epoch. No training NDCG is reported because seen-item ranking would be an invalid overfit diagnostic.",
+      "last_epoch": 18,
+      "validation_peak_to_last_delta": 0.0
+    },
+    "per_channel": {
+      "bm25_itemknn": {
+        "NDCG@20": 0.13465733844435873,
+        "Recall@20": 0.17436904526743013,
+        "candidate_recall_at_topk": 0.5964770594141529,
+        "hits_at_20": 13713,
+        "positives": 91628,
+        "users": 13720
+      },
+      "lightgcl": {
+        "NDCG@20": 0.0034902762574680044,
+        "Recall@20": 0.004476618223153982,
+        "candidate_recall_at_topk": 0.0560418212773388,
+        "hits_at_20": 492,
+        "positives": 91628,
+        "users": 13720
+      },
+      "puresvd": {
+        "NDCG@20": 0.08729819246567197,
+        "Recall@20": 0.11367719589746425,
+        "candidate_recall_at_topk": 0.463395468634042,
+        "hits_at_20": 9409,
+        "positives": 91628,
+        "users": 13720
+      },
+      "rp3beta": {
+        "NDCG@20": 0.10829252160343296,
+        "Recall@20": 0.1447872364074605,
+        "candidate_recall_at_topk": 0.5964115772471297,
+        "hits_at_20": 12562,
+        "positives": 91628,
+        "users": 13720
+      },
+      "userknn": {
+        "NDCG@20": 0.1214338005053469,
+        "Recall@20": 0.15852663031947006,
+        "candidate_recall_at_topk": 0.5665626227790632,
+        "hits_at_20": 12471,
+        "positives": 91628,
+        "users": 13720
+      }
+    },
+    "rrf_sensitivity": {
+      "100": {
+        "NDCG@20": 0.11814910276858903,
+        "Recall@20": 0.16517517083253647,
+        "hits_at_20": 13087,
+        "positives": 91628,
+        "users": 13720
+      },
+      "20": {
+        "NDCG@20": 0.128508378978066,
+        "Recall@20": 0.1724327087897113,
+        "hits_at_20": 13578,
+        "positives": 91628,
+        "users": 13720
+      },
+      "40": {
+        "NDCG@20": 0.12532989285053628,
+        "Recall@20": 0.17198886526883367,
+        "hits_at_20": 13542,
+        "positives": 91628,
+        "users": 13720
+      },
+      "60": {
+        "NDCG@20": 0.12285507466079854,
+        "Recall@20": 0.17038608341986,
+        "hits_at_20": 13435,
+        "positives": 91628,
+        "users": 13720
+      }
+    }
+  },
+  "validation_protocol": {
+    "eligible_users": 13720,
+    "fraction": 0.2,
+    "population": "competition target users with at least one held-out interaction",
+    "retain_at_least_one_train_edge_per_user": true,
+    "type": "global random edge holdout"
+  },
+  "validation_seed": 106139,
+  "version": "V006"
+}

@@ -1,0 +1,255 @@
+{
+  "version": "V002",
+  "architecture": "RecVAE composite-prior alternating encoder/decoder",
+  "seed": 20261220,
+  "device": "cuda",
+  "input_folder": "/kaggle/input/competitions/recommender-systems-2026-competition-polimi",
+  "users": 20000,
+  "items": 34908,
+  "interactions": 504512,
+  "hyperparameters": {
+    "data": "/kaggle/input/competitions/recommender-systems-2026-competition-polimi",
+    "output": "/kaggle/working/recsys_runs/v002/20261220T140402Z_7a1b93c6/outputs",
+    "mode": "both",
+    "seed": 20261220,
+    "cycles": 16,
+    "enc_epochs": 2,
+    "dec_epochs": 1,
+    "batch": 160,
+    "infer_batch": 128,
+    "hidden": 600,
+    "latent": 200,
+    "dropout": 0.4,
+    "gamma": 0.005,
+    "lr": 0.0005,
+    "patience": 5,
+    "min_cycles": 6,
+    "min_delta": 5e-05,
+    "device": "cuda",
+    "checkpoint_dir": "/kaggle/working/recsys_checkpoints",
+    "resume_from": "auto",
+    "checkpoint_every": 80,
+    "no_resume": false,
+    "no_tqdm": false
+  },
+  "protocol": "Per-user random 20% holdout; >=1 observed interaction retained, seed aligned to V001",
+  "validation": {
+    "popularity": {
+      "NDCG@20": 0.0414572288652187,
+      "Recall@20": 0.06233562158246074,
+      "users": 19996
+    },
+    "RecVAE": {
+      "NDCG@20": 0.08394867047063782,
+      "Recall@20": 0.12890657051980464,
+      "NDCG@100": 0.12177957805742363,
+      "Recall@100": 0.2695895792181556,
+      "NDCG@512": 0.1611326256612699,
+      "Recall@512": 0.46660713670588555,
+      "users": 19996
+    },
+    "segments": {
+      "history_1_4": {
+        "NDCG@20": 0.07355394348406274,
+        "Recall@20": 0.14669051878354203,
+        "users": 2795
+      },
+      "history_5_14": {
+        "NDCG@20": 0.07903815417591968,
+        "Recall@20": 0.1379007134961305,
+        "users": 9951
+      },
+      "history_15_plus": {
+        "NDCG@20": 0.09469595455011598,
+        "Recall@20": 0.10970562539503817,
+        "users": 7250
+      }
+    },
+    "best_cycle": 16,
+    "trace": [
+      {
+        "cycle": 1,
+        "train_loss": 206.40579217529296,
+        "NDCG@20": 0.04270672707932285,
+        "Recall@20": 0.06555609018469741,
+        "users": 19996
+      },
+      {
+        "cycle": 2,
+        "train_loss": 180.5763365885417,
+        "NDCG@20": 0.07310911846368975,
+        "Recall@20": 0.10608009007613295,
+        "users": 19996
+      },
+      {
+        "cycle": 3,
+        "train_loss": 155.17245837402345,
+        "NDCG@20": 0.08074763385995483,
+        "Recall@20": 0.11842892293193388,
+        "users": 19996
+      },
+      {
+        "cycle": 4,
+        "train_loss": 136.37565940348307,
+        "NDCG@20": 0.08271239692172262,
+        "Recall@20": 0.12315288862275293,
+        "users": 19996
+      },
+      {
+        "cycle": 5,
+        "train_loss": 125.1707274983724,
+        "NDCG@20": 0.08100864817769884,
+        "Recall@20": 0.12212638243223191,
+        "users": 19996
+      },
+      {
+        "cycle": 6,
+        "train_loss": 118.57085223388673,
+        "NDCG@20": 0.08161962370928613,
+        "Recall@20": 0.12271500265616156,
+        "users": 19996
+      },
+      {
+        "cycle": 7,
+        "train_loss": 114.71400463867185,
+        "NDCG@20": 0.08091259762121464,
+        "Recall@20": 0.12241575235431085,
+        "users": 19996
+      },
+      {
+        "cycle": 8,
+        "train_loss": 111.69706932576497,
+        "NDCG@20": 0.08229455549943698,
+        "Recall@20": 0.12443021840105642,
+        "users": 19996
+      },
+      {
+        "cycle": 9,
+        "train_loss": 109.99713977050783,
+        "NDCG@20": 0.08307570905983588,
+        "Recall@20": 0.1263238364419681,
+        "users": 19996
+      },
+      {
+        "cycle": 10,
+        "train_loss": 108.06171388753255,
+        "NDCG@20": 0.08306142459736125,
+        "Recall@20": 0.12634119922549614,
+        "users": 19996
+      },
+      {
+        "cycle": 11,
+        "train_loss": 106.81115509033202,
+        "NDCG@20": 0.08341066984636346,
+        "Recall@20": 0.1275271181655545,
+        "users": 19996
+      },
+      {
+        "cycle": 12,
+        "train_loss": 106.07755089314777,
+        "NDCG@20": 0.08381921947207471,
+        "Recall@20": 0.1282747497500658,
+        "users": 19996
+      },
+      {
+        "cycle": 13,
+        "train_loss": 105.73764038085938,
+        "NDCG@20": 0.08374180068176483,
+        "Recall@20": 0.12826774319129383,
+        "users": 19996
+      },
+      {
+        "cycle": 14,
+        "train_loss": 105.21728972371419,
+        "NDCG@20": 0.08292235758127967,
+        "Recall@20": 0.12641474886430842,
+        "users": 19996
+      },
+      {
+        "cycle": 15,
+        "train_loss": 104.5420977681478,
+        "NDCG@20": 0.08334269091908363,
+        "Recall@20": 0.127324901242949,
+        "users": 19996
+      },
+      {
+        "cycle": 16,
+        "train_loss": 104.35348842366535,
+        "NDCG@20": 0.08394867047063782,
+        "Recall@20": 0.12890657051980464,
+        "users": 19996
+      }
+    ]
+  },
+  "submission": {
+    "path": "/kaggle/working/recsys_runs/v002/20261220T140402Z_7a1b93c6/outputs/submission_v002.csv",
+    "users": 15002,
+    "final_train_cycles": 16,
+    "final_training_trace": [
+      {
+        "cycle": 1,
+        "train_loss": 259.58743420410156
+      },
+      {
+        "cycle": 2,
+        "train_loss": 228.67950223795575
+      },
+      {
+        "cycle": 3,
+        "train_loss": 197.3170140991211
+      },
+      {
+        "cycle": 4,
+        "train_loss": 175.4862206217448
+      },
+      {
+        "cycle": 5,
+        "train_loss": 162.4029353434245
+      },
+      {
+        "cycle": 6,
+        "train_loss": 154.9862271931966
+      },
+      {
+        "cycle": 7,
+        "train_loss": 149.99165622965495
+      },
+      {
+        "cycle": 8,
+        "train_loss": 146.4152660522461
+      },
+      {
+        "cycle": 9,
+        "train_loss": 143.92146960449216
+      },
+      {
+        "cycle": 10,
+        "train_loss": 141.89192279052733
+      },
+      {
+        "cycle": 11,
+        "train_loss": 140.70919201660158
+      },
+      {
+        "cycle": 12,
+        "train_loss": 139.47423642985027
+      },
+      {
+        "cycle": 13,
+        "train_loss": 138.64885485839844
+      },
+      {
+        "cycle": 14,
+        "train_loss": 137.8296889851888
+      },
+      {
+        "cycle": 15,
+        "train_loss": 137.5290853068034
+      },
+      {
+        "cycle": 16,
+        "train_loss": 136.35274462890627
+      }
+    ]
+  }
+}

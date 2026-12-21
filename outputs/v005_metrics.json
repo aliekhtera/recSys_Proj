@@ -1,0 +1,288 @@
+{
+  "version": "V005",
+  "architecture": "ItemKNN cosine + RP3beta + core-EASE + RRF",
+  "seed": 20261220,
+  "validation_seed": 106139,
+  "data_sha256_prefix": "9b3aeaadcceae8fbb98b",
+  "users": 20000,
+  "items": 34908,
+  "interactions": 504512,
+  "hyperparameters": {
+    "topk": 240,
+    "ease_core": 3500,
+    "ease_reg": 75.0,
+    "knn_k": 240,
+    "rp3_k": 240,
+    "rrf_k": 60
+  },
+  "diagnostics": {
+    "channel_ablations": {
+      "itemknn": {
+        "NDCG@20": 0.07642207057081758,
+        "Recall@20": 0.11430581140435664,
+        "candidate_recall": 0.09989296120834902,
+        "users": 17752,
+        "positives": 100898,
+        "candidate_hits": 10079,
+        "segments": {
+          "history_0_4": {
+            "NDCG@20": 0.05997302348235748,
+            "Recall@20": 0.10846355936042033,
+            "users": 2453
+          },
+          "history_5_14": {
+            "NDCG@20": 0.06756887160870588,
+            "Recall@20": 0.11934487734487734,
+            "users": 7950
+          },
+          "history_15_plus": {
+            "NDCG@20": 0.09148975927088292,
+            "Recall@20": 0.11080471874367409,
+            "users": 7349
+          }
+        }
+      },
+      "rp3beta": {
+        "NDCG@20": 0.11508505436259832,
+        "Recall@20": 0.15737158474645857,
+        "candidate_recall": 0.14042894804654205,
+        "users": 17752,
+        "positives": 100898,
+        "candidate_hits": 14169,
+        "segments": {
+          "history_0_4": {
+            "NDCG@20": 0.10008311871603082,
+            "Recall@20": 0.160045037175082,
+            "users": 2453
+          },
+          "history_5_14": {
+            "NDCG@20": 0.10012384667027216,
+            "Recall@20": 0.15931194696289036,
+            "users": 7950
+          },
+          "history_15_plus": {
+            "NDCG@20": 0.13627723687654933,
+            "Recall@20": 0.15438017660548226,
+            "users": 7349
+          }
+        }
+      },
+      "ease": {
+        "NDCG@20": 0.11118156345424322,
+        "Recall@20": 0.14265563604797873,
+        "candidate_recall": 0.12645443913655374,
+        "users": 17752,
+        "positives": 100898,
+        "candidate_hits": 12759,
+        "segments": {
+          "history_0_4": {
+            "NDCG@20": 0.08297126667276081,
+            "Recall@20": 0.13320715159280183,
+            "users": 2453
+          },
+          "history_5_14": {
+            "NDCG@20": 0.09715895257847314,
+            "Recall@20": 0.14650686106346486,
+            "users": 7950
+          },
+          "history_15_plus": {
+            "NDCG@20": 0.13576716890632776,
+            "Recall@20": 0.14164323891849712,
+            "users": 7349
+          }
+        }
+      }
+    },
+    "rrf_sensitivity": {
+      "20": {
+        "NDCG@20": 0.12344784643269013,
+        "Recall@20": 0.17115084505497358,
+        "candidate_recall": 0.15133104719617832,
+        "users": 17752,
+        "positives": 100898,
+        "candidate_hits": 15269,
+        "segments": {
+          "history_0_4": {
+            "NDCG@20": 0.09471928550313768,
+            "Recall@20": 0.16108134516206266,
+            "users": 2453
+          },
+          "history_5_14": {
+            "NDCG@20": 0.10779836642818146,
+            "Recall@20": 0.17724914917367746,
+            "users": 7950
+          },
+          "history_15_plus": {
+            "NDCG@20": 0.14996635588922086,
+            "Recall@20": 0.1679148898901383,
+            "users": 7349
+          }
+        }
+      },
+      "60": {
+        "NDCG@20": 0.12055213753472137,
+        "Recall@20": 0.1690455272491331,
+        "candidate_recall": 0.14970564332295982,
+        "users": 17752,
+        "positives": 100898,
+        "candidate_hits": 15105,
+        "segments": {
+          "history_0_4": {
+            "NDCG@20": 0.09128814631588536,
+            "Recall@20": 0.1546858721746614,
+            "users": 2453
+          },
+          "history_5_14": {
+            "NDCG@20": 0.10524795453918115,
+            "Recall@20": 0.17566868596113877,
+            "users": 7950
+          },
+          "history_15_plus": {
+            "NDCG@20": 0.14687583127187714,
+            "Recall@20": 0.16667379261003215,
+            "users": 7349
+          }
+        }
+      },
+      "100": {
+        "NDCG@20": 0.11855872268632016,
+        "Recall@20": 0.16640185288839718,
+        "candidate_recall": 0.1468710975440544,
+        "users": 17752,
+        "positives": 100898,
+        "candidate_hits": 14819,
+        "segments": {
+          "history_0_4": {
+            "NDCG@20": 0.0898695655411922,
+            "Recall@20": 0.151934139602301,
+            "users": 2453
+          },
+          "history_5_14": {
+            "NDCG@20": 0.10374523614469278,
+            "Recall@20": 0.17303267173078493,
+            "users": 7950
+          },
+          "history_15_plus": {
+            "NDCG@20": 0.144159718805922,
+            "Recall@20": 0.16405790009125693,
+            "users": 7349
+          }
+        }
+      }
+    }
+  },
+  "validation": {
+    "fused": {
+      "NDCG@20": 0.12055213753472137,
+      "Recall@20": 0.1690455272491331,
+      "candidate_recall": 0.14970564332295982,
+      "users": 17752,
+      "positives": 100898,
+      "candidate_hits": 15105,
+      "segments": {
+        "history_0_4": {
+          "NDCG@20": 0.09128814631588536,
+          "Recall@20": 0.1546858721746614,
+          "users": 2453
+        },
+        "history_5_14": {
+          "NDCG@20": 0.10524795453918115,
+          "Recall@20": 0.17566868596113877,
+          "users": 7950
+        },
+        "history_15_plus": {
+          "NDCG@20": 0.14687583127187714,
+          "Recall@20": 0.16667379261003215,
+          "users": 7349
+        }
+      }
+    },
+    "per_channel": {
+      "itemknn": {
+        "NDCG@20": 0.07642207057081758,
+        "Recall@20": 0.11430581140435664,
+        "candidate_recall": 0.09989296120834902,
+        "users": 17752,
+        "positives": 100898,
+        "candidate_hits": 10079,
+        "segments": {
+          "history_0_4": {
+            "NDCG@20": 0.05997302348235748,
+            "Recall@20": 0.10846355936042033,
+            "users": 2453
+          },
+          "history_5_14": {
+            "NDCG@20": 0.06756887160870588,
+            "Recall@20": 0.11934487734487734,
+            "users": 7950
+          },
+          "history_15_plus": {
+            "NDCG@20": 0.09148975927088292,
+            "Recall@20": 0.11080471874367409,
+            "users": 7349
+          }
+        }
+      },
+      "rp3beta": {
+        "NDCG@20": 0.11508505436259832,
+        "Recall@20": 0.15737158474645857,
+        "candidate_recall": 0.14042894804654205,
+        "users": 17752,
+        "positives": 100898,
+        "candidate_hits": 14169,
+        "segments": {
+          "history_0_4": {
+            "NDCG@20": 0.10008311871603082,
+            "Recall@20": 0.160045037175082,
+            "users": 2453
+          },
+          "history_5_14": {
+            "NDCG@20": 0.10012384667027216,
+            "Recall@20": 0.15931194696289036,
+            "users": 7950
+          },
+          "history_15_plus": {
+            "NDCG@20": 0.13627723687654933,
+            "Recall@20": 0.15438017660548226,
+            "users": 7349
+          }
+        }
+      },
+      "ease": {
+        "NDCG@20": 0.11118156345424322,
+        "Recall@20": 0.14265563604797873,
+        "candidate_recall": 0.12645443913655374,
+        "users": 17752,
+        "positives": 100898,
+        "candidate_hits": 12759,
+        "segments": {
+          "history_0_4": {
+            "NDCG@20": 0.08297126667276081,
+            "Recall@20": 0.13320715159280183,
+            "users": 2453
+          },
+          "history_5_14": {
+            "NDCG@20": 0.09715895257847314,
+            "Recall@20": 0.14650686106346486,
+            "users": 7950
+          },
+          "history_15_plus": {
+            "NDCG@20": 0.13576716890632776,
+            "Recall@20": 0.14164323891849712,
+            "users": 7349
+          }
+        }
+      }
+    },
+    "candidate_pool_recall": 0.44573727923249223,
+    "candidate_count": 720,
+    "eligible_users": 17752,
+    "protocol": "Fixed global 20% edge mask; retain >=1 train edge per user; seed=106139"
+  },
+  "submission": {
+    "path": "/kaggle/working/recsys_runs/v005/20261220T190404Z_4ad9e666/outputs/submission_v005.csv",
+    "users": 15002,
+    "items_per_user": 20
+  },
+  "elapsed_seconds": 209.5
+}
