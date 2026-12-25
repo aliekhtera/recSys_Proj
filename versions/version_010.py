@@ -1,6 +1,8 @@
 """V010 | Predict missing links from their two-sided local neighborhoods.
 
 One independent Kaggle script. No weights, results or source from previous versions.
+Patch 1 runs the ALS, quadratic kernel and EASE linear solves on CPU. The graph,
+candidate scoring and neural rankers still use the requested device.
 Use --mode both; the default outer split matches R10 and V009. The outer score is
 reported once after selection. Submission is a separate fit on the supplied data.
 --mode submit skips outer scoring. --mode validate stops before submission.
@@ -42,6 +44,7 @@ import numpy as np
 import pandas as pd
 import scipy
 import scipy.sparse as sp
+from scipy.linalg.lapack import spotrf, spotri
 import torch
 from torch import nn
 import torch.nn.functional as F
@@ -49,6 +52,7 @@ from threadpoolctl import threadpool_limits
 from numba import njit
 
 VERSION = "V010"
+PATCH = "cpu_solvers_1"
 ROOT = Path(__file__).resolve()
 CHANNELS = ("ease", "quadratic", "walk", "sharp", "broad", "ials",
             "graph_early", "graph_late")
@@ -262,15 +266,16 @@ def sparse(x, device):
 
 
 @torch.no_grad()
-def als(x, d, steps, device, path, seed):
-    """Exact batched implicit least squares. Confidence is 1+32 for positives."""
+def als(x, d, steps, path, seed):
+    """CPU implicit least squares. Confidence is 1+32 for positives."""
+    device = torch.device("cpu")
     best = path / "als.pt"
     if best.exists():
         r = load_state(best, device)
         return r["u"], r["v"]
     seed_all(seed)
-    v = torch.randn(x.shape[1], d, device=device) * .04
-    eye = torch.eye(d, device=device)
+    v = torch.randn(x.shape[1], d, device=device, dtype=torch.float32) * .04
+    eye = torch.eye(d, device=device, dtype=torch.float32)
 
     def buckets(z):
         deg = np.diff(z.indptr)
@@ -297,16 +302,30 @@ def als(x, d, steps, device, path, seed):
             L, status = torch.linalg.cholesky_ex(lhs)
             if status.any():
                 raise ArithmeticError("ALS normal equation failed Cholesky factorization")
-            r[users] = torch.cholesky_solve(rhs, L).squeeze(-1)
+            # Solve Lw=b, then L^T x=w, without a CUDA batched solver.
+            w = torch.linalg.solve_triangular(L, rhs, upper=False)
+            r[users] = torch.linalg.solve_triangular(L.mT, w, upper=True).squeeze(-1)
         return r
 
     up, vp = list(buckets(x)), list(buckets(x.T.tocsr()))
-    for _ in range(steps):
+    progress = path / "als_latest.pt"
+    start = 0
+    if progress.is_file():
+        state = load_state(progress, device)
+        start, v = state["step"], state["v"]
+        log(path.name, "resuming CPU ALS after step", start)
+    for step in range(start+1, steps+1):
         u = solve(v, up, x.shape[0])
         v = solve(u, vp, x.shape[1])
+        if step == 1 or step % 4 == 0 or step == steps:
+            log(path.name, "CPU ALS", step, "/", steps)
+            if step < steps:
+                # The next sweep recomputes u from v.
+                save_state(progress, {"step": step, "v": v})
     if not (torch.isfinite(u).all() and torch.isfinite(v).all()):
         raise ArithmeticError("ALS failed")
     save_state(best, {"u": u.cpu(), "v": v.cpu()})
+    progress.unlink(missing_ok=True)
     return u, v
 
 
@@ -409,20 +428,34 @@ def ease_diag(ptr, idx, inv):
 
 
 @torch.no_grad()
-def precision(z, quadratic, dev):
-    # Assemble by row blocks to keep only one dense Gram and its factor in memory.
+def precision(z, quadratic):
+    """Invert a regularized user Gram on CPU with in-place LAPACK calls."""
     n = z.shape[0]
-    gram = torch.empty((n, n), device=dev)
+    gram = np.empty((n, n), dtype=np.float32, order="F")
     zt = z.T.tocsr()
     for start in range(0, n, 512):
         block = (z[start:start+512] @ zt).toarray()
         if quadratic:
             block += .85 * block**2
-        gram[start:start+len(block)] = torch.from_numpy(block)
-    gram.diagonal().add_(.35 if quadratic else 65.)
-    chol = torch.linalg.cholesky(gram)
+        gram[start:start+len(block)] = block
+    gram[np.diag_indices(n)] += .35 if quadratic else 65.
+    factor, info = spotrf(gram, lower=1, clean=0, overwrite_a=1)
     del gram
-    return torch.cholesky_inverse(chol)
+    if info != 0:
+        raise ArithmeticError(f"CPU Gram Cholesky failed, LAPACK info={info}")
+    inverse, info = spotri(factor, lower=1, overwrite_c=1)
+    del factor
+    if info != 0:
+        raise ArithmeticError(f"CPU Gram inversion failed, LAPACK info={info}")
+    # SPOTRI fills only the lower triangle. Mirror tiles without allocating
+    # a second n by n matrix or global triangular index arrays.
+    for i in range(0, n, 512):
+        j = min(n, i+512)
+        inverse[:i, i:j] = inverse[i:j, :i].T
+        tile = inverse[i:j, i:j]
+        r, c = np.triu_indices(j-i, 1)
+        tile[r, c] = tile[c, r]
+    return torch.from_numpy(inverse.T)
 
 
 @njit
@@ -624,25 +657,35 @@ def retrieve(x, users, y, a, folder, seed, stage):
     seed_all(seed)
     with torch.enable_grad():
         early, late, trace = graph(x, 64 if a.quick else 128, a.graph_steps, dev, folder, seed)
-    au, ai = als(x, 48 if a.quick else 112, a.als_steps, dev, folder, seed+1)
+    if dev == "cuda":
+        # Report any asynchronous graph error before starting CPU work.
+        torch.cuda.synchronize()
+    log(stage, "ALS on CPU")
+    au, ai = als(x, 48 if a.quick else 112, a.als_steps, folder, seed+1)
+    au, ai = au.to(dev), ai.to(dev)
     eu, ei = F.normalize(early[:n], dim=1), F.normalize(early[n:], dim=1)
     gu, gi = F.normalize(late[:n], dim=1), F.normalize(late[n:], dim=1)
     lu = F.normalize(torch.cat([gu, F.normalize(au, dim=1)], 1), dim=1)
     li = F.normalize(torch.cat([gi, F.normalize(ai, dim=1)], 1), dim=1)
-    log(stage, "building EASE and second-order kernel")
+    log(stage, "second-order kernel on CPU")
     sx = sparse(xt, dev)
     z = x.multiply((di.astype(np.float32)+5.)**(-.22)).tocsr()
     z = z.multiply(1./np.sqrt(np.maximum(np.asarray(z.multiply(z).sum(1)), 1e-8))).tocsr()
     z = z.astype(np.float32)
     zt = z.T.tocsr()
-    zn = precision(z, True, dev)
-    # Keep just the queried rows when solving the second system.
-    qid = torch.as_tensor(users, device=dev)
-    kernel = zn.index_select(0, qid)
-    kernel.div_(-zn.diagonal()[qid, None])
+    zn = precision(z, True)
+    # Select query rows before copying to the scoring device.
+    host_ids = torch.as_tensor(users, device="cpu", dtype=torch.long)
+    qid = host_ids.to(dev)
+    kernel = zn.index_select(0, host_ids)
+    kernel.div_(-zn.diagonal()[host_ids, None])
     del zn
-    h = precision(x, False, dev)
-    denom = ease_diag(xt.indptr, xt.indices, h.cpu().numpy())
+    kernel = kernel.to(dev)
+    log(stage, "EASE on CPU")
+    full_h = precision(x, False)
+    denom = ease_diag(xt.indptr, xt.indices, full_h.numpy())
+    h = full_h.index_select(0, host_ids).to(dev)
+    del full_h
     if denom.min() <= 0 or not np.isfinite(denom).all():
         raise ArithmeticError("Ill-conditioned EASE matrix")
     den = torch.as_tensor(denom, device=dev)
@@ -682,7 +725,7 @@ def retrieve(x, users, y, a, folder, seed, stage):
         def votes(mat):
             return torch.sparse.mm(sx, mat.T.contiguous()).T.contiguous()
 
-        mat = h.index_select(0, u)
+        mat = h[st:en].clone()
         mat[ix, u] = 0
         q = kernel[st:en].clone()
         q[ix, u] = 0
@@ -1331,7 +1374,7 @@ def main():
     versions = dict(torch=str(torch.__version__), scipy=scipy.__version__,
                     numpy=np.__version__, pandas=pd.__version__,
                     lightgbm=None if a.no_tree else lightgbm.__version__)
-    config = dict(version=VERSION, source=hashlib.sha256(ROOT.read_bytes()).hexdigest(),
+    config = dict(version=VERSION, patch=PATCH, source=hashlib.sha256(ROOT.read_bytes()).hexdigest(),
                   shape=x.shape, data=fingerprint(x), targets=hashlib.sha256(target.tobytes()).hexdigest(),
                   catalog=hashlib.sha256(json.dumps([names.tolist(),items.tolist()]).encode()).hexdigest(),
                   features=FEATURES, packages=versions,
@@ -1344,10 +1387,16 @@ def main():
     a.cache.mkdir(parents=True, exist_ok=True)
     write_json(a.cache/"identity.json", config)
     log("Independent run", a.key, "device", a.device, "checkpoints", a.cache)
+    log(PATCH, "| ALS, EASE and quadratic solves on CPU | graph and neural rankers on", a.device)
+    if a.device == "cuda":
+        log("GPU", torch.cuda.get_device_name(), "PyTorch", str(torch.__version__),
+            "CUDA", torch.version.cuda)
     log(x.shape, "interactions", x.nnz, "targets", len(target))
     if a.quick:
         log("Reduced settings: diagnostic only. Dense Gram matrix size is unchanged.")
-    report = dict(version=VERSION, status="running", run_key=a.key, args=args,
+    report = dict(version=VERSION, patch=PATCH, status="running", run_key=a.key, args=args,
+                  solver_device="cpu", gpu=torch.cuda.get_device_name() if a.device=="cuda" else None,
+                  cuda_build=torch.version.cuda,
                   users=x.shape[0], items=x.shape[1], interactions=x.nnz, targets=len(target),
                   checkpoints=str(a.cache), config=config,
                   retrieval=dict(channels=CHANNELS, weights=WEIGHTS, pool_size=a.pool_size,
